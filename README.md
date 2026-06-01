@@ -17,7 +17,7 @@ SideChat is a Chrome Manifest V3 extension that adds a page-aware AI side panel 
 1. Open `chrome://extensions`.
 2. Enable Developer mode.
 3. Click Load unpacked.
-4. Select this folder: `/Users/cpjjh/Documents/GitHubProjects/SideChat`.
+4. Select the repository folder containing `manifest.json`.
 5. Click the SideChat extension icon to open the side panel.
 
 ## Local Model Setup

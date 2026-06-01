@@ -15,8 +15,13 @@ for (const file of requiredFiles) {
 }
 
 const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
+const readme = await readFile("README.md", "utf8");
 assertEqual(manifest.manifest_version, 3, "manifest_version");
 assertEqual(manifest.side_panel.default_path, "src/sidepanel/sidepanel.html", "side_panel.default_path");
+
+if (/\/Users\/|GitHubProjects|cpjjh/.test(readme)) {
+  throw new Error("README.md must not contain local machine-specific paths.");
+}
 
 const permissions = new Set(manifest.permissions);
 for (const permission of ["sidePanel", "storage", "tabs", "scripting"]) {
