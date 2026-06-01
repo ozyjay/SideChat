@@ -231,7 +231,6 @@ select {
   border-radius: 8px;
   padding: 10px;
   background: var(--panel);
-  white-space: pre-wrap;
 }
 
 .message.user {
@@ -249,6 +248,68 @@ select {
   color: var(--muted);
   font-size: 11px;
   white-space: normal;
+}
+
+.message-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.message.assistant .message-body {
+  white-space: normal;
+}
+
+.message-body > * {
+  margin-block: 0 10px;
+}
+
+.message-body > :last-child {
+  margin-bottom: 0;
+}
+
+.message-body h1,
+.message-body h2,
+.message-body h3 {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.message-body ul,
+.message-body ol {
+  padding-inline-start: 20px;
+}
+
+.message-body li + li {
+  margin-top: 4px;
+}
+
+.message-body a {
+  color: var(--accent-strong);
+}
+
+.message-body code {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 4px;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.message-body pre {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--bg);
+}
+
+.message-body pre code {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  white-space: pre;
 }
 
 .composer {

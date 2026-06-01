@@ -6,6 +6,7 @@ import {
   getActiveProfile,
   isSiteExcluded,
   localOnlyForSite,
+  mergeSettings,
   updateQuickSettings
 } from "../src/shared/settings.mjs";
 
@@ -21,7 +22,18 @@ test("resolves the active model profile", () => {
   const active = getActiveProfile(DEFAULT_SETTINGS);
 
   assert.equal(active.id, "local-ollama");
-  assert.equal(active.model, "llama3.2");
+  assert.equal(active.model, "llama3.2:latest");
+});
+
+test("normalizes the previous untagged Ollama default model", () => {
+  const settings = mergeSettings({
+    profiles: DEFAULT_SETTINGS.profiles.map((profile) => profile.id === "local-ollama"
+      ? { ...profile, model: "llama3.2" }
+      : profile)
+  });
+  const active = getActiveProfile(settings);
+
+  assert.equal(active.model, "llama3.2:latest");
 });
 
 test("matches site exclusions and local-only rules by hostname", () => {

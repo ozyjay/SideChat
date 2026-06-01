@@ -1,4 +1,5 @@
 import { buildConversationMessages, describeContextRoute } from "../shared/actions.mjs";
+import { readPageContextFromTab } from "./pageContextReader.mjs";
 import { createProviderAdapter } from "../shared/providers.mjs";
 import {
   DEFAULT_SETTINGS,
@@ -139,32 +140,12 @@ async function handleStreamChat(port, message) {
 }
 
 async function getPageContextForTab(tab, settings) {
-  if (!tab?.id || !tab.url) return null;
-  if (!settings.usePageContext || isSiteExcluded(settings, tab.url)) return null;
-  if (!/^https?:|^file:/.test(tab.url)) {
-    return {
-      source: "page",
-      title: tab.title ?? "",
-      url: tab.url,
-      hostname: "",
-      description: "",
-      selection: "",
-      text: "",
-      extractedAt: new Date().toISOString(),
-      unavailableReason: "Chrome does not expose this page to extensions."
-    };
-  }
-
-  const response = await chrome.tabs.sendMessage(tab.id, {
-    type: "SIDECHAT_GET_PAGE_CONTEXT",
-    maxChars: settings.contextMaxChars
+  return readPageContextFromTab({
+    chromeApi: chrome,
+    tab,
+    settings,
+    isExcluded: isSiteExcluded
   });
-
-  if (!response?.ok) {
-    throw new Error(response?.error ?? "Could not read the active page.");
-  }
-
-  return response.context;
 }
 
 function getProfileForRequest(settings, url) {

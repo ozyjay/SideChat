@@ -39,3 +39,22 @@ test("creates adapters for local OpenAI-compatible and cloud OpenAI profiles", a
   assert.equal(typeof local.chat, "function");
   assert.equal(typeof cloud.validateConnection, "function");
 });
+
+test("explains Ollama 403 responses from browser extension origins", async () => {
+  const adapter = createProviderAdapter({
+    name: "Ollama local",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    apiKey: "ollama",
+    model: "gemma4:e4b"
+  }, {
+    fetchImpl: async () => new Response("", { status: 403, statusText: "Forbidden" })
+  });
+
+  const stream = adapter.stream([{ role: "user", content: "hi" }]);
+
+  await assert.rejects(
+    () => stream.next(),
+    /Set OLLAMA_ORIGINS=chrome-extension:\/\/\*/
+  );
+});

@@ -21,7 +21,7 @@ test("builds selectable choices for discovered local models", () => {
 
   assert.deepEqual(
     choices.filter((choice) => choice.profileId === "local-ollama").map((choice) => choice.model),
-    ["llama3.2", "llama3.2:latest", "qwen3:8b"]
+    ["llama3.2:latest", "qwen3:8b"]
   );
   assert.equal(choices.find((choice) => choice.model === "qwen3:8b").label, "Ollama local - qwen3:8b");
 });
@@ -29,7 +29,7 @@ test("builds selectable choices for discovered local models", () => {
 test("falls back to configured profile models when discovery is unavailable", () => {
   const choices = buildModelChoices(DEFAULT_SETTINGS.profiles, {});
 
-  assert.ok(choices.some((choice) => choice.profileId === "local-ollama" && choice.model === "llama3.2"));
+  assert.ok(choices.some((choice) => choice.profileId === "local-ollama" && choice.model === "llama3.2:latest"));
   assert.ok(choices.some((choice) => choice.profileId === "openai-cloud" && choice.model === "gpt-4.1-mini"));
 });
 

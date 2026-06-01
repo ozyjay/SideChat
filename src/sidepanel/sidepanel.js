@@ -3,6 +3,7 @@ import {
   parseModelChoiceValue,
   stringifyModelChoiceValue
 } from "../shared/modelSelection.mjs";
+import { renderMarkdown } from "../shared/markdownRenderer.mjs";
 import { isLocalProfile, updateQuickSettings } from "../shared/settings.mjs";
 
 const state = {
@@ -180,6 +181,7 @@ async function submitPrompt(userInput, actionId) {
   elements.promptInput.value = "";
   addMessage("user", trimmed || actionLabel(actionId), state.pageContext?.title || "Current page");
   const assistantNode = addMessage("assistant", "", "Thinking...");
+  let assistantMarkdown = "";
 
   const port = chrome.runtime.connect({ name: "sidechat-stream" });
   port.onMessage.addListener((message) => {
@@ -188,7 +190,8 @@ async function submitPrompt(userInput, actionId) {
       elements.routeLabel.textContent = message.route;
     }
     if (message.type === "chunk") {
-      assistantNode.querySelector(".message-body").textContent += message.chunk;
+      assistantMarkdown += message.chunk;
+      assistantNode.querySelector(".message-body").innerHTML = renderMarkdown(assistantMarkdown);
       elements.conversation.scrollTop = elements.conversation.scrollHeight;
     }
     if (message.type === "error") {

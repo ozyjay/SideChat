@@ -1,3 +1,6 @@
+const LEGACY_OLLAMA_DEFAULT_MODEL = "llama3.2";
+const OLLAMA_DEFAULT_MODEL = "llama3.2:latest";
+
 export const DEFAULT_SETTINGS = Object.freeze({
   activeProfileId: "local-ollama",
   usePageContext: true,
@@ -12,7 +15,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
       type: "openai-compatible",
       baseUrl: "http://localhost:11434/v1",
       apiKey: "ollama",
-      model: "llama3.2",
+      model: OLLAMA_DEFAULT_MODEL,
       contextLimit: 8192,
       capabilities: ["chat", "stream", "local"],
       defaultUseCases: ["local fast", "private pages"],
@@ -62,7 +65,7 @@ export function mergeSettings(stored = {}) {
     ...DEFAULT_SETTINGS,
     ...stored,
     profiles: Array.isArray(stored.profiles) && stored.profiles.length > 0
-      ? stored.profiles
+      ? normalizeProfiles(stored.profiles)
       : DEFAULT_SETTINGS.profiles,
     excludedSites: Array.isArray(stored.excludedSites) ? stored.excludedSites : [],
     localOnlySites: Array.isArray(stored.localOnlySites) ? stored.localOnlySites : []
@@ -73,6 +76,19 @@ export function mergeSettings(stored = {}) {
   }
 
   return settings;
+}
+
+function normalizeProfiles(profiles) {
+  return profiles.map((profile) => {
+    if (profile?.id !== "local-ollama" || profile.model !== LEGACY_OLLAMA_DEFAULT_MODEL) {
+      return profile;
+    }
+
+    return {
+      ...profile,
+      model: OLLAMA_DEFAULT_MODEL
+    };
+  });
 }
 
 export function getActiveProfile(settings) {

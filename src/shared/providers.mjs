@@ -59,7 +59,7 @@ async function listOpenAICompatibleModels(profile, fetchImpl) {
     method: "GET",
     headers: authHeaders(profile)
   });
-  await assertOk(response, `Could not list models for ${profile.name}`);
+  await assertOk(response, `Could not list models for ${profile.name}`, profile);
   const data = await response.json();
   return Array.isArray(data.data)
     ? data.data.map((model) => ({ id: model.id, name: model.id }))
@@ -77,7 +77,7 @@ async function chatOpenAICompatible(profile, messages, options, fetchImpl) {
   });
   request.init.headers = { ...request.init.headers, ...extraHeaders(profile) };
   const response = await fetchImpl(request.url, request.init);
-  await assertOk(response, `${profile.name} request failed`);
+  await assertOk(response, `${profile.name} request failed`, profile);
   const data = await response.json();
   return data.choices?.[0]?.message?.content ?? "";
 }
@@ -93,7 +93,7 @@ async function* streamOpenAICompatible(profile, messages, options, fetchImpl) {
   });
   request.init.headers = { ...request.init.headers, ...extraHeaders(profile) };
   const response = await fetchImpl(request.url, request.init);
-  await assertOk(response, `${profile.name} stream failed`);
+  await assertOk(response, `${profile.name} stream failed`, profile);
 
   if (!response.body?.getReader) {
     yield await response.text();
@@ -151,10 +151,22 @@ function extraHeaders(profile) {
   };
 }
 
-async function assertOk(response, message) {
+async function assertOk(response, message, profile) {
   if (response.ok) return;
   const body = await response.text().catch(() => "");
-  throw new Error(`${message}: ${response.status} ${response.statusText || ""} ${body}`.trim());
+  const detail = `${response.status} ${response.statusText || ""} ${body}`.trim();
+  throw new Error(`${message}: ${detail}${providerHint(profile, response)}`);
+}
+
+function providerHint(profile, response) {
+  if (response.status !== 403 || !isOllamaProfile(profile)) return "";
+  return " Set OLLAMA_ORIGINS=chrome-extension://* before starting Ollama, or allow this extension's specific chrome-extension:// origin.";
+}
+
+function isOllamaProfile(profile) {
+  const name = String(profile?.name ?? "").toLowerCase();
+  const baseUrl = String(profile?.baseUrl ?? "").toLowerCase();
+  return name.includes("ollama") || baseUrl.includes("localhost:11434") || baseUrl.includes("127.0.0.1:11434");
 }
 
 function parseSseLine(line) {
