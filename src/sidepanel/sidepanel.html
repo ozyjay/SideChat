@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SideChat</title>
+    <link rel="stylesheet" href="sidepanel.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>SideChat</h1>
+        <p id="pageLabel">Reading current page</p>
+      </div>
+      <button id="settingsButton" class="icon-button" title="Settings" aria-label="Open settings">...</button>
+    </header>
+
+    <section class="route-strip" aria-live="polite">
+      <span id="routeDot" class="route-dot local"></span>
+      <span id="routeLabel">Loading provider...</span>
+    </section>
+
+    <main>
+      <section class="model-row">
+        <label for="profileSelect">Model</label>
+        <select id="profileSelect"></select>
+      </section>
+
+      <section class="actions" aria-label="Page actions">
+        <button data-action="summarize">Summarize</button>
+        <button data-action="explain">Explain</button>
+        <button data-action="extract">Extract</button>
+        <button data-action="rewrite">Rewrite</button>
+        <button data-action="compare">Compare</button>
+        <button data-action="notes">Notes</button>
+      </section>
+
+      <section id="conversation" class="conversation" aria-live="polite"></section>
+    </main>
+
+    <form id="composer" class="composer">
+      <textarea id="promptInput" rows="3" placeholder="Ask about this page..."></textarea>
+      <div class="composer-footer">
+        <span id="contextBadge">Page context ready</span>
+        <button type="submit">Send</button>
+      </div>
+    </form>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

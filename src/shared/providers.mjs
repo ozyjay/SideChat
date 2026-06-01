@@ -1,0 +1,171 @@
+export function normaliseBaseUrl(baseUrl) {
+  return String(baseUrl ?? "").trim().replace(/\/+$/, "");
+}
+
+export function createProviderAdapter(profile, options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  if (!fetchImpl) {
+    throw new Error("Fetch is not available in this runtime.");
+  }
+
+  const resolved = resolveProfile(profile);
+  const adapter = {
+    kind: resolved.type,
+    profile: resolved,
+    async listModels() {
+      return listOpenAICompatibleModels(resolved, fetchImpl);
+    },
+    async validateConnection() {
+      const models = await listOpenAICompatibleModels(resolved, fetchImpl);
+      return { ok: true, models };
+    },
+    async chat(messages, options = {}) {
+      return chatOpenAICompatible(resolved, messages, options, fetchImpl);
+    },
+    async *stream(messages, options = {}) {
+      yield* streamOpenAICompatible(resolved, messages, options, fetchImpl);
+    }
+  };
+
+  return adapter;
+}
+
+export function buildOpenAICompatibleChatRequest({ baseUrl, apiKey, model, messages, stream = false, temperature = 0.2 }) {
+  const headers = {
+    "Content-Type": "application/json"
+  };
+
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  return {
+    url: `${normaliseBaseUrl(baseUrl)}/chat/completions`,
+    init: {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages,
+        stream,
+        temperature
+      })
+    }
+  };
+}
+
+async function listOpenAICompatibleModels(profile, fetchImpl) {
+  const response = await fetchImpl(`${profile.baseUrl}/models`, {
+    method: "GET",
+    headers: authHeaders(profile)
+  });
+  await assertOk(response, `Could not list models for ${profile.name}`);
+  const data = await response.json();
+  return Array.isArray(data.data)
+    ? data.data.map((model) => ({ id: model.id, name: model.id }))
+    : [];
+}
+
+async function chatOpenAICompatible(profile, messages, options, fetchImpl) {
+  const request = buildOpenAICompatibleChatRequest({
+    baseUrl: profile.baseUrl,
+    apiKey: profile.apiKey,
+    model: options.model ?? profile.model,
+    messages,
+    stream: false,
+    temperature: options.temperature
+  });
+  request.init.headers = { ...request.init.headers, ...extraHeaders(profile) };
+  const response = await fetchImpl(request.url, request.init);
+  await assertOk(response, `${profile.name} request failed`);
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+async function* streamOpenAICompatible(profile, messages, options, fetchImpl) {
+  const request = buildOpenAICompatibleChatRequest({
+    baseUrl: profile.baseUrl,
+    apiKey: profile.apiKey,
+    model: options.model ?? profile.model,
+    messages,
+    stream: true,
+    temperature: options.temperature
+  });
+  request.init.headers = { ...request.init.headers, ...extraHeaders(profile) };
+  const response = await fetchImpl(request.url, request.init);
+  await assertOk(response, `${profile.name} stream failed`);
+
+  if (!response.body?.getReader) {
+    yield await response.text();
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+
+    for (const line of lines) {
+      const chunk = parseSseLine(line);
+      if (chunk) yield chunk;
+    }
+  }
+}
+
+function resolveProfile(profile) {
+  const type = profile?.type === "openai" ? "openai" : profile?.type === "openrouter" ? "openrouter" : "openai-compatible";
+  const defaults = {
+    openai: "https://api.openai.com/v1",
+    openrouter: "https://openrouter.ai/api/v1",
+    "openai-compatible": "http://localhost:11434/v1"
+  };
+  const baseUrl = normaliseBaseUrl(profile?.baseUrl || defaults[type]);
+
+  return {
+    ...profile,
+    type,
+    baseUrl,
+    apiKey: profile?.apiKey ?? "",
+    model: profile?.model ?? "gpt-4.1-mini",
+    name: profile?.name ?? "Model"
+  };
+}
+
+function authHeaders(profile) {
+  return profile.apiKey
+    ? { Authorization: `Bearer ${profile.apiKey}`, ...extraHeaders(profile) }
+    : extraHeaders(profile);
+}
+
+function extraHeaders(profile) {
+  if (profile.type !== "openrouter") return {};
+  return {
+    "HTTP-Referer": "chrome-extension://sidechat",
+    "X-Title": "SideChat"
+  };
+}
+
+async function assertOk(response, message) {
+  if (response.ok) return;
+  const body = await response.text().catch(() => "");
+  throw new Error(`${message}: ${response.status} ${response.statusText || ""} ${body}`.trim());
+}
+
+function parseSseLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("data:")) return "";
+  const data = trimmed.slice(5).trim();
+  if (!data || data === "[DONE]") return "";
+  try {
+    const json = JSON.parse(data);
+    return json.choices?.[0]?.delta?.content ?? "";
+  } catch {
+    return "";
+  }
+}

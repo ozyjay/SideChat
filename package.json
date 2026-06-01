@@ -1,0 +1,11 @@
+{
+  "name": "sidechat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "verify": "node --test && node scripts/verify-extension.mjs"
+  },
+  "devDependencies": {}
+}
