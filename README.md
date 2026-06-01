@@ -9,6 +9,7 @@ SideChat is a Chrome Manifest V3 extension that adds a page-aware AI side panel 
 - Connects to OpenAI-compatible local servers such as Ollama, LM Studio, and llama.cpp servers.
 - Includes cloud profiles for OpenAI and OpenRouter.
 - Shows the active provider/model and the kind of context being routed before responses stream back.
+- Keeps common settings available inside the side panel through the three-dot toggle.
 - Provides page actions for summarize, explain, extract, rewrite, compare, and notes.
 - Supports excluded sites and local-only sites in settings.
 
@@ -22,7 +23,7 @@ SideChat is a Chrome Manifest V3 extension that adds a page-aware AI side panel 
 
 ## Local Model Setup
 
-For Ollama, start a model that exposes the OpenAI-compatible API at `http://localhost:11434/v1`, then keep the default `Ollama local` profile or change the model name in SideChat settings.
+For Ollama, expose the OpenAI-compatible API at `http://localhost:11434/v1`, then keep the default `Ollama local` profile. The side panel discovers locally installed Ollama models and lists them in the Model dropdown; choosing one persists it on the Ollama profile. In settings, use Test on the Ollama profile to populate model suggestions in the Model field.
 
 For LM Studio or llama.cpp-compatible servers, use the `LM Studio local` profile and set the base URL and model name to match your server.
 

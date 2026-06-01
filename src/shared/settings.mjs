@@ -80,6 +80,37 @@ export function getActiveProfile(settings) {
   return merged.profiles.find((profile) => profile.id === merged.activeProfileId) ?? merged.profiles[0];
 }
 
+export function setActiveProfileModel(settings, profileId, model) {
+  const merged = mergeSettings(settings);
+  return {
+    ...merged,
+    activeProfileId: profileId,
+    profiles: merged.profiles.map((profile) => {
+      if (profile.id !== profileId) return profile;
+      return {
+        ...profile,
+        model: model || profile.model
+      };
+    })
+  };
+}
+
+export function updateQuickSettings(settings, patch = {}) {
+  const merged = mergeSettings(settings);
+  return mergeSettings({
+    ...merged,
+    usePageContext: typeof patch.usePageContext === "boolean"
+      ? patch.usePageContext
+      : merged.usePageContext,
+    temperature: Number.isFinite(patch.temperature)
+      ? patch.temperature
+      : merged.temperature,
+    contextMaxChars: Number.isFinite(patch.contextMaxChars)
+      ? patch.contextMaxChars
+      : merged.contextMaxChars
+  });
+}
+
 export function isLocalProfile(profile) {
   return Boolean(profile?.capabilities?.includes("local")) || profile?.type === "openai-compatible";
 }

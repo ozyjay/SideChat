@@ -12,12 +12,30 @@
         <h1>SideChat</h1>
         <p id="pageLabel">Reading current page</p>
       </div>
-      <button id="settingsButton" class="icon-button" title="Settings" aria-label="Open settings">...</button>
+      <button id="settingsButton" class="icon-button" title="Settings" aria-label="Toggle settings" aria-expanded="false">...</button>
     </header>
 
     <section class="route-strip" aria-live="polite">
       <span id="routeDot" class="route-dot local"></span>
       <span id="routeLabel">Loading provider...</span>
+    </section>
+
+    <section id="quickSettingsPanel" class="quick-settings" hidden>
+      <label class="toggle-row">
+        <input id="quickUsePageContext" type="checkbox">
+        <span>Attach page context</span>
+      </label>
+      <div class="settings-grid">
+        <label>
+          <span>Temperature</span>
+          <input id="quickTemperature" type="number" min="0" max="2" step="0.1">
+        </label>
+        <label>
+          <span>Context chars</span>
+          <input id="quickContextMaxChars" type="number" min="1000" max="128000" step="1000">
+        </label>
+      </div>
+      <p id="settingsStatus" class="settings-status" aria-live="polite"></p>
     </section>
 
     <main>

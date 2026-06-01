@@ -6,7 +6,8 @@ import {
   isLocalProfile,
   isSiteExcluded,
   localOnlyForSite,
-  mergeSettings
+  mergeSettings,
+  setActiveProfileModel
 } from "../shared/settings.mjs";
 
 const SETTINGS_KEY = "sidechat.settings";
@@ -55,8 +56,10 @@ async function handleMessage(message) {
       return { settings };
     }
     case "SIDECHAT_SET_ACTIVE_PROFILE": {
-      const settings = await loadSettings();
-      settings.activeProfileId = message.profileId;
+      let settings = await loadSettings();
+      settings = message.model
+        ? setActiveProfileModel(settings, message.profileId, message.model)
+        : { ...settings, activeProfileId: message.profileId };
       await saveSettings(settings);
       return { settings, activeProfile: getActiveProfile(settings) };
     }

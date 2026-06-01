@@ -1,8 +1,16 @@
+import {
+  buildModelChoices,
+  parseModelChoiceValue,
+  stringifyModelChoiceValue
+} from "../shared/modelSelection.mjs";
+import { isLocalProfile, updateQuickSettings } from "../shared/settings.mjs";
+
 const state = {
   settings: null,
   activeProfile: null,
   activeTab: null,
   pageContext: null,
+  modelCatalog: {},
   isSending: false
 };
 
@@ -15,7 +23,12 @@ const elements = {
   composer: document.querySelector("#composer"),
   promptInput: document.querySelector("#promptInput"),
   contextBadge: document.querySelector("#contextBadge"),
-  settingsButton: document.querySelector("#settingsButton")
+  settingsButton: document.querySelector("#settingsButton"),
+  quickSettingsPanel: document.querySelector("#quickSettingsPanel"),
+  quickUsePageContext: document.querySelector("#quickUsePageContext"),
+  quickTemperature: document.querySelector("#quickTemperature"),
+  quickContextMaxChars: document.querySelector("#quickContextMaxChars"),
+  settingsStatus: document.querySelector("#settingsStatus")
 };
 
 document.addEventListener("DOMContentLoaded", init);
@@ -23,14 +36,23 @@ document.addEventListener("DOMContentLoaded", init);
 async function init() {
   wireEvents();
   await loadState();
+  refreshModelCatalog();
   await refreshPageContext();
   addMessage("assistant", "Open a page and ask me about it, or use a page action above.", "Ready");
 }
 
 function wireEvents() {
-  elements.settingsButton.addEventListener("click", () => chrome.runtime.openOptionsPage());
+  elements.settingsButton.addEventListener("click", toggleQuickSettings);
+  elements.quickUsePageContext.addEventListener("change", saveQuickSettings);
+  elements.quickTemperature.addEventListener("change", saveQuickSettings);
+  elements.quickContextMaxChars.addEventListener("change", saveQuickSettings);
   elements.profileSelect.addEventListener("change", async () => {
-    await sendMessage({ type: "SIDECHAT_SET_ACTIVE_PROFILE", profileId: elements.profileSelect.value });
+    const choice = parseModelChoiceValue(elements.profileSelect.value);
+    await sendMessage({
+      type: "SIDECHAT_SET_ACTIVE_PROFILE",
+      profileId: choice.profileId,
+      model: choice.model
+    });
     await loadState();
   });
   document.querySelectorAll("[data-action]").forEach((button) => {
@@ -48,6 +70,7 @@ async function loadState() {
   state.activeProfile = response.activeProfile;
   state.activeTab = response.activeTab;
   renderState(response.route);
+  renderQuickSettings();
 }
 
 async function refreshPageContext() {
@@ -70,11 +93,16 @@ async function refreshPageContext() {
 
 function renderState(routeText = "") {
   const profiles = state.settings?.profiles ?? [];
-  elements.profileSelect.replaceChildren(...profiles.map((profile) => {
+  const choices = buildModelChoices(profiles, state.modelCatalog);
+  const activeValue = stringifyModelChoiceValue({
+    profileId: state.settings.activeProfileId,
+    model: state.activeProfile?.model
+  });
+  elements.profileSelect.replaceChildren(...choices.map((choice) => {
     const option = document.createElement("option");
-    option.value = profile.id;
-    option.textContent = `${profile.name} - ${profile.model}`;
-    option.selected = profile.id === state.settings.activeProfileId;
+    option.value = choice.value;
+    option.textContent = choice.label;
+    option.selected = choice.value === activeValue;
     return option;
   }));
 
@@ -84,6 +112,63 @@ function renderState(routeText = "") {
   if (state.activeTab?.title) {
     elements.pageLabel.textContent = state.activeTab.title;
   }
+}
+
+function toggleQuickSettings() {
+  const isOpening = elements.quickSettingsPanel.hidden;
+  elements.quickSettingsPanel.hidden = !isOpening;
+  elements.settingsButton.setAttribute("aria-expanded", String(isOpening));
+  if (isOpening) {
+    renderQuickSettings();
+  }
+}
+
+function renderQuickSettings() {
+  if (!state.settings) return;
+  elements.quickUsePageContext.checked = Boolean(state.settings.usePageContext);
+  elements.quickTemperature.value = state.settings.temperature;
+  elements.quickContextMaxChars.value = state.settings.contextMaxChars;
+}
+
+async function saveQuickSettings() {
+  elements.settingsStatus.textContent = "Saving...";
+  const settings = updateQuickSettings(state.settings, {
+    usePageContext: elements.quickUsePageContext.checked,
+    temperature: Number(elements.quickTemperature.value),
+    contextMaxChars: Number(elements.quickContextMaxChars.value)
+  });
+  const shouldRefreshContext = settings.usePageContext !== state.settings?.usePageContext
+    || settings.contextMaxChars !== state.settings?.contextMaxChars;
+
+  try {
+    const response = await sendMessage({ type: "SIDECHAT_SAVE_SETTINGS", settings });
+    state.settings = response.settings;
+    state.activeProfile = response.settings.profiles.find((profile) => profile.id === response.settings.activeProfileId);
+    renderState();
+    renderQuickSettings();
+    if (shouldRefreshContext) {
+      await refreshPageContext();
+    }
+    elements.settingsStatus.textContent = "Saved";
+  } catch (error) {
+    elements.settingsStatus.textContent = error.message;
+  }
+}
+
+async function refreshModelCatalog() {
+  const profiles = (state.settings?.profiles ?? []).filter(isLocalProfile);
+  const entries = await Promise.allSettled(profiles.map(async (profile) => {
+    const response = await sendMessage({ type: "SIDECHAT_LIST_MODELS", profile });
+    return [profile.id, response.models ?? []];
+  }));
+
+  for (const entry of entries) {
+    if (entry.status !== "fulfilled") continue;
+    const [profileId, models] = entry.value;
+    state.modelCatalog[profileId] = models;
+  }
+
+  renderState();
 }
 
 async function submitPrompt(userInput, actionId) {

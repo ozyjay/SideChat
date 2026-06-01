@@ -15,6 +15,7 @@ const elements = {
 };
 
 let settings = mergeSettings(DEFAULT_SETTINGS);
+const modelCatalog = {};
 
 document.addEventListener("DOMContentLoaded", init);
 
@@ -60,6 +61,12 @@ function renderProfile(profile) {
     }
     input.addEventListener("input", () => updateProfileFromDom(node));
   }
+
+  const modelInput = node.querySelector("[data-field='model']");
+  const modelOptions = node.querySelector("[data-role='modelOptions']");
+  modelInput.setAttribute("list", `models-${profile.id}`);
+  modelOptions.id = `models-${profile.id}`;
+  renderModelOptions(node, profile.id);
 
   node.querySelector("[data-action='test']").addEventListener("click", () => testProfile(node));
   return node;
@@ -113,12 +120,25 @@ async function testProfile(node) {
   try {
     const response = await chrome.runtime.sendMessage({ type: "SIDECHAT_TEST_PROFILE", profile });
     if (!response?.ok) throw new Error(response?.error ?? "Connection failed.");
-    const count = response.result.models?.length ?? 0;
+    modelCatalog[profile.id] = response.result.models ?? [];
+    renderModelOptions(node, profile.id);
+    const count = modelCatalog[profile.id].length;
     status.textContent = `Connected. ${count} model${count === 1 ? "" : "s"} found.`;
   } catch (error) {
     status.className = "status error";
     status.textContent = error.message;
   }
+}
+
+function renderModelOptions(node, profileId) {
+  const options = node.querySelector("[data-role='modelOptions']");
+  const models = modelCatalog[profileId] ?? [];
+  options.replaceChildren(...models.map((model) => {
+    const option = document.createElement("option");
+    option.value = model.id;
+    option.label = model.name ?? model.id;
+    return option;
+  }));
 }
 
 async function save() {
