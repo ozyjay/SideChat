@@ -58,3 +58,56 @@ test("explains Ollama 403 responses from browser extension origins", async () =>
     /Set OLLAMA_ORIGINS=chrome-extension:\/\/\*/
   );
 });
+
+test("filters Ollama embedding models from chat model discovery", async () => {
+  const adapter = createProviderAdapter({
+    name: "Ollama local",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1"
+  }, {
+    fetchImpl: async () => new Response(JSON.stringify({
+      data: [
+        { id: "embeddinggemma:300m" },
+        { id: "qwen2.5-coder:7b" }
+      ]
+    }), { status: 200 })
+  });
+
+  assert.deepEqual(await adapter.listModels(), [
+    { id: "qwen2.5-coder:7b", name: "qwen2.5-coder:7b" }
+  ]);
+});
+
+test("reads Ollama running model status", async () => {
+  const adapter = createProviderAdapter({
+    name: "Ollama local",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    model: "qwen2.5-coder:7b"
+  }, {
+    fetchImpl: async (url) => {
+      assert.equal(url, "http://localhost:11434/api/ps");
+      return new Response(JSON.stringify({
+        models: [
+          {
+            name: "qwen2.5-coder:7b",
+            model: "qwen2.5-coder:7b",
+            expires_at: "2026-06-04T02:20:04+10:00",
+            size_vram: 4924207104,
+            details: {
+              parameter_size: "7.6B",
+              quantization_level: "Q4_K_M"
+            }
+          }
+        ]
+      }), { status: 200 });
+    }
+  });
+
+  const status = await adapter.getModelStatus();
+
+  assert.equal(status.supported, true);
+  assert.equal(status.loaded, true);
+  assert.equal(status.active.parameterSize, "7.6B");
+  assert.equal(status.active.quantization, "Q4_K_M");
+});

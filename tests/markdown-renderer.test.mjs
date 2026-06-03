@@ -28,3 +28,21 @@ test("escapes raw html and dangerous links", () => {
   assert.match(html, /\[bad\]\(javascript:alert\(1\)\)/);
   assert.match(html, /<code>&lt;b&gt;safe&lt;\/b&gt;<\/code>/);
 });
+
+test("renders common assistant inline and quote markdown", () => {
+  const html = renderMarkdown(`## Result
+
+Use **bold**, *italic*, and [docs with **strong** text](https://example.com).
+
+> quoted **note**
+>
+> second line
+
+---`);
+
+  assert.match(html, /<h2>Result<\/h2>/);
+  assert.match(html, /Use <strong>bold<\/strong>, <em>italic<\/em>/);
+  assert.match(html, /<a href="https:\/\/example.com" target="_blank" rel="noreferrer">docs with <strong>strong<\/strong> text<\/a>/);
+  assert.match(html, /<blockquote><p>quoted <strong>note<\/strong><\/p><p>second line<\/p><\/blockquote>/);
+  assert.match(html, /<hr>/);
+});

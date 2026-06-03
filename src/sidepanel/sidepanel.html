@@ -12,12 +12,19 @@
         <h1>SideChat</h1>
         <p id="pageLabel">Reading current page</p>
       </div>
-      <button id="settingsButton" class="icon-button" title="Settings" aria-label="Toggle settings" aria-expanded="false">...</button>
+      <div class="topbar-actions">
+        <button id="toolsToggleButton" class="icon-button" title="Collapse controls" aria-label="Collapse controls" aria-expanded="true" aria-controls="toolsPanel">^</button>
+        <button id="settingsButton" class="icon-button" title="Settings" aria-label="Toggle settings" aria-expanded="false">...</button>
+      </div>
     </header>
 
     <section class="route-strip" aria-live="polite">
       <span id="routeDot" class="route-dot local"></span>
-      <span id="routeLabel">Loading provider...</span>
+      <span class="route-copy">
+        <span id="routeLabel">Loading provider...</span>
+        <span id="modelStatus">Checking model...</span>
+      </span>
+      <button id="refreshContextButton" class="route-refresh" type="button" title="Refresh page context">Refresh</button>
     </section>
 
     <section id="quickSettingsPanel" class="quick-settings" hidden>
@@ -39,18 +46,20 @@
     </section>
 
     <main>
-      <section class="model-row">
-        <label for="profileSelect">Model</label>
-        <select id="profileSelect"></select>
-      </section>
+      <section id="toolsPanel" class="tools-panel">
+        <div class="model-row">
+          <label for="profileSelect">Model</label>
+          <select id="profileSelect"></select>
+        </div>
 
-      <section class="actions" aria-label="Page actions">
-        <button data-action="summarize">Summarize</button>
-        <button data-action="explain">Explain</button>
-        <button data-action="extract">Extract</button>
-        <button data-action="rewrite">Rewrite</button>
-        <button data-action="compare">Compare</button>
-        <button data-action="notes">Notes</button>
+        <div class="actions" aria-label="Page actions">
+          <button data-action="summarize">Summarize</button>
+          <button data-action="explain">Explain</button>
+          <button data-action="extract">Extract</button>
+          <button data-action="rewrite">Rewrite</button>
+          <button data-action="compare">Compare</button>
+          <button data-action="notes">Notes</button>
+        </div>
       </section>
 
       <section id="conversation" class="conversation" aria-live="polite"></section>

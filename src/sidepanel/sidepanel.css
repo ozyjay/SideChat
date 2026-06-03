@@ -31,9 +31,10 @@
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  height: 100vh;
   display: grid;
   grid-template-rows: auto auto auto 1fr auto;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -54,6 +55,17 @@ textarea {
   padding: 14px 14px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
+}
+
+.topbar > div:first-child {
+  min-width: 0;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 h1 {
@@ -86,7 +98,8 @@ p {
 }
 
 .route-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
@@ -94,6 +107,45 @@ p {
   background: color-mix(in srgb, var(--panel) 86%, var(--accent) 14%);
   color: var(--text);
   font-size: 12px;
+}
+
+#routeLabel {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+#modelStatus {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-refresh {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.route-refresh:disabled {
+  cursor: wait;
+  opacity: 0.72;
 }
 
 .route-dot {
@@ -115,7 +167,16 @@ p {
 main {
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto 1fr;
+}
+
+.tools-panel {
+  display: grid;
+  min-height: 0;
+}
+
+.tools-panel[hidden] {
+  display: none;
 }
 
 .model-row {
@@ -269,7 +330,10 @@ select {
 
 .message-body h1,
 .message-body h2,
-.message-body h3 {
+.message-body h3,
+.message-body h4,
+.message-body h5,
+.message-body h6 {
   font-size: 15px;
   line-height: 1.25;
 }
@@ -285,6 +349,19 @@ select {
 
 .message-body a {
   color: var(--accent-strong);
+}
+
+.message-body blockquote {
+  margin: 0 0 10px;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.message-body hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 10px 0;
 }
 
 .message-body code {

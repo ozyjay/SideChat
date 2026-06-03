@@ -26,10 +26,26 @@ export function renderMarkdown(markdown = "") {
       continue;
     }
 
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       const level = heading[1].length;
       blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+      index += 1;
+      continue;
+    }
+
+    if (/^>\s?/.test(line)) {
+      const quoteLines = [];
+      while (index < lines.length && /^>\s?/.test(lines[index])) {
+        quoteLines.push(lines[index].replace(/^>\s?/, ""));
+        index += 1;
+      }
+      blocks.push(`<blockquote>${renderMarkdown(quoteLines.join("\n"))}</blockquote>`);
+      continue;
+    }
+
+    if (/^---+$/.test(line.trim())) {
+      blocks.push("<hr>");
       index += 1;
       continue;
     }
@@ -59,7 +75,9 @@ export function renderMarkdown(markdown = "") {
       index < lines.length
       && lines[index].trim()
       && !/^```/.test(lines[index])
-      && !/^(#{1,3})\s+/.test(lines[index])
+      && !/^(#{1,6})\s+/.test(lines[index])
+      && !/^>\s?/.test(lines[index])
+      && !/^---+$/.test(lines[index].trim())
       && !/^[-*]\s+/.test(lines[index])
       && !/^\d+[.)]\s+/.test(lines[index])
     ) {
@@ -96,11 +114,38 @@ function renderInline(text) {
       }
     }
 
+    const strong = parseDelimited(source, index, "**") ?? parseDelimited(source, index, "__");
+    if (strong) {
+      html += `<strong>${renderInline(strong.content)}</strong>`;
+      index = strong.end;
+      continue;
+    }
+
+    const emphasis = parseDelimited(source, index, "*") ?? parseDelimited(source, index, "_");
+    if (emphasis) {
+      html += `<em>${renderInline(emphasis.content)}</em>`;
+      index = emphasis.end;
+      continue;
+    }
+
     html += escapeHtml(source[index]);
     index += 1;
   }
 
   return html;
+}
+
+function parseDelimited(source, start, delimiter) {
+  if (!source.startsWith(delimiter, start)) return null;
+  if (delimiter.length === 1 && source.startsWith(delimiter.repeat(2), start)) return null;
+
+  const contentStart = start + delimiter.length;
+  const end = source.indexOf(delimiter, contentStart);
+  if (end === -1 || end === contentStart) return null;
+
+  const content = source.slice(contentStart, end);
+  if (!content.trim()) return null;
+  return { content, end: end + delimiter.length };
 }
 
 function parseLink(source, start) {

@@ -19,6 +19,9 @@ export function createProviderAdapter(profile, options = {}) {
       const models = await listOpenAICompatibleModels(resolved, fetchImpl);
       return { ok: true, models };
     },
+    async getModelStatus() {
+      return getOpenAICompatibleModelStatus(resolved, fetchImpl);
+    },
     async chat(messages, options = {}) {
       return chatOpenAICompatible(resolved, messages, options, fetchImpl);
     },
@@ -61,9 +64,59 @@ async function listOpenAICompatibleModels(profile, fetchImpl) {
   });
   await assertOk(response, `Could not list models for ${profile.name}`, profile);
   const data = await response.json();
-  return Array.isArray(data.data)
+  const models = Array.isArray(data.data)
     ? data.data.map((model) => ({ id: model.id, name: model.id }))
     : [];
+
+  return isOllamaProfile(profile)
+    ? models.filter((model) => !isEmbeddingModel(model.id))
+    : models;
+}
+
+async function getOpenAICompatibleModelStatus(profile, fetchImpl) {
+  if (!isOllamaProfile(profile)) {
+    return {
+      supported: false,
+      loaded: false,
+      model: profile.model,
+      loadedModels: []
+    };
+  }
+
+  const response = await fetchImpl(`${ollamaApiBaseUrl(profile)}/api/ps`, {
+    method: "GET"
+  });
+  await assertOk(response, `Could not read model status for ${profile.name}`, profile);
+  const data = await response.json();
+  const loadedModels = Array.isArray(data.models)
+    ? data.models.map(normaliseOllamaRunningModel).filter(Boolean)
+    : [];
+  const active = loadedModels.find((model) => model.id === profile.model);
+
+  return {
+    supported: true,
+    loaded: Boolean(active),
+    model: profile.model,
+    active,
+    loadedModels
+  };
+}
+
+function normaliseOllamaRunningModel(model) {
+  const id = String(model?.model ?? model?.name ?? "").trim();
+  if (!id) return null;
+  return {
+    id,
+    name: String(model?.name ?? id),
+    expiresAt: model?.expires_at ?? "",
+    sizeVram: Number.isFinite(model?.size_vram) ? model.size_vram : 0,
+    parameterSize: String(model?.details?.parameter_size ?? ""),
+    quantization: String(model?.details?.quantization_level ?? "")
+  };
+}
+
+function ollamaApiBaseUrl(profile) {
+  return normaliseBaseUrl(profile.baseUrl).replace(/\/v1$/i, "");
 }
 
 async function chatOpenAICompatible(profile, messages, options, fetchImpl) {
@@ -167,6 +220,11 @@ function isOllamaProfile(profile) {
   const name = String(profile?.name ?? "").toLowerCase();
   const baseUrl = String(profile?.baseUrl ?? "").toLowerCase();
   return name.includes("ollama") || baseUrl.includes("localhost:11434") || baseUrl.includes("127.0.0.1:11434");
+}
+
+function isEmbeddingModel(modelId) {
+  const id = String(modelId ?? "").toLowerCase();
+  return id.includes("embed") || id.includes("embedding");
 }
 
 function parseSseLine(line) {

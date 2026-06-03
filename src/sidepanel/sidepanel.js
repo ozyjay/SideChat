@@ -12,18 +12,23 @@ const state = {
   activeTab: null,
   pageContext: null,
   modelCatalog: {},
-  isSending: false
+  isSending: false,
+  modelStatusTimer: null
 };
 
 const elements = {
   pageLabel: document.querySelector("#pageLabel"),
   routeDot: document.querySelector("#routeDot"),
   routeLabel: document.querySelector("#routeLabel"),
+  modelStatus: document.querySelector("#modelStatus"),
+  refreshContextButton: document.querySelector("#refreshContextButton"),
   profileSelect: document.querySelector("#profileSelect"),
   conversation: document.querySelector("#conversation"),
   composer: document.querySelector("#composer"),
   promptInput: document.querySelector("#promptInput"),
   contextBadge: document.querySelector("#contextBadge"),
+  toolsToggleButton: document.querySelector("#toolsToggleButton"),
+  toolsPanel: document.querySelector("#toolsPanel"),
   settingsButton: document.querySelector("#settingsButton"),
   quickSettingsPanel: document.querySelector("#quickSettingsPanel"),
   quickUsePageContext: document.querySelector("#quickUsePageContext"),
@@ -43,6 +48,8 @@ async function init() {
 }
 
 function wireEvents() {
+  elements.toolsToggleButton.addEventListener("click", toggleToolsPanel);
+  elements.refreshContextButton.addEventListener("click", refreshCurrentPageContext);
   elements.settingsButton.addEventListener("click", toggleQuickSettings);
   elements.quickUsePageContext.addEventListener("change", saveQuickSettings);
   elements.quickTemperature.addEventListener("change", saveQuickSettings);
@@ -55,6 +62,7 @@ function wireEvents() {
       model: choice.model
     });
     await loadState();
+    refreshModelStatus();
   });
   document.querySelectorAll("[data-action]").forEach((button) => {
     button.addEventListener("click", () => submitPrompt("", button.dataset.action));
@@ -63,6 +71,40 @@ function wireEvents() {
     event.preventDefault();
     submitPrompt(elements.promptInput.value, "");
   });
+  elements.promptInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    elements.composer.requestSubmit();
+  });
+}
+
+async function refreshCurrentPageContext() {
+  elements.refreshContextButton.disabled = true;
+  elements.refreshContextButton.textContent = "Refreshing";
+  elements.contextBadge.textContent = "Refreshing page context...";
+
+  try {
+    await loadState();
+    await refreshPageContext();
+    elements.routeLabel.textContent = state.pageContext?.text && state.pageContext?.title
+      ? `Page context refreshed: ${state.pageContext.title}`
+      : "No page context available for current tab";
+  } catch (error) {
+    elements.contextBadge.textContent = "Page context refresh failed";
+    addMessage("error", error.message, "Refresh");
+  } finally {
+    elements.refreshContextButton.disabled = false;
+    elements.refreshContextButton.textContent = "Refresh";
+  }
+}
+
+function toggleToolsPanel() {
+  const isOpening = elements.toolsPanel.hidden;
+  elements.toolsPanel.hidden = !isOpening;
+  elements.toolsToggleButton.textContent = isOpening ? "^" : "v";
+  elements.toolsToggleButton.title = isOpening ? "Collapse controls" : "Expand controls";
+  elements.toolsToggleButton.setAttribute("aria-label", isOpening ? "Collapse controls" : "Expand controls");
+  elements.toolsToggleButton.setAttribute("aria-expanded", String(isOpening));
 }
 
 async function loadState() {
@@ -110,6 +152,9 @@ function renderState(routeText = "") {
   const isCloud = !state.activeProfile?.capabilities?.includes("local");
   elements.routeDot.className = `route-dot ${isCloud ? "cloud" : "local"}`;
   elements.routeLabel.textContent = routeText || `${state.activeProfile?.name ?? "Selected model"} active`;
+  if (!isLocalProfile(state.activeProfile)) {
+    setModelStatus("Cloud model selected");
+  }
   if (state.activeTab?.title) {
     elements.pageLabel.textContent = state.activeTab.title;
   }
@@ -169,7 +214,25 @@ async function refreshModelCatalog() {
     state.modelCatalog[profileId] = models;
   }
 
+  await selectInstalledLocalModel();
   renderState();
+  refreshModelStatus();
+}
+
+async function selectInstalledLocalModel() {
+  const active = state.activeProfile;
+  if (!isLocalProfile(active)) return;
+
+  const discovered = state.modelCatalog[active.id] ?? [];
+  if (!discovered.length || discovered.some((model) => model.id === active.model)) return;
+
+  const preferred = discovered.find((model) => model.id.includes("coder")) ?? discovered[0];
+  await sendMessage({
+    type: "SIDECHAT_SET_ACTIVE_PROFILE",
+    profileId: active.id,
+    model: preferred.id
+  });
+  await loadState();
 }
 
 async function submitPrompt(userInput, actionId) {
@@ -182,14 +245,21 @@ async function submitPrompt(userInput, actionId) {
   addMessage("user", trimmed || actionLabel(actionId), state.pageContext?.title || "Current page");
   const assistantNode = addMessage("assistant", "", "Thinking...");
   let assistantMarkdown = "";
+  let hasFirstChunk = false;
 
   const port = chrome.runtime.connect({ name: "sidechat-stream" });
   port.onMessage.addListener((message) => {
     if (message.type === "start") {
       assistantNode.querySelector(".message-meta").textContent = message.route;
       elements.routeLabel.textContent = message.route;
+      startModelWaitStatus(message.profile);
     }
     if (message.type === "chunk") {
+      if (!hasFirstChunk) {
+        hasFirstChunk = true;
+        stopModelWaitStatus();
+        setModelStatus(`Streaming from ${message.profile?.model ?? state.activeProfile?.model ?? "model"}`);
+      }
       assistantMarkdown += message.chunk;
       assistantNode.querySelector(".message-body").innerHTML = renderMarkdown(assistantMarkdown);
       elements.conversation.scrollTop = elements.conversation.scrollHeight;
@@ -198,15 +268,19 @@ async function submitPrompt(userInput, actionId) {
       assistantNode.classList.add("error");
       assistantNode.querySelector(".message-meta").textContent = "Request failed";
       assistantNode.querySelector(".message-body").textContent = message.error;
+      stopModelWaitStatus();
       state.isSending = false;
       port.disconnect();
     }
     if (message.type === "done") {
+      stopModelWaitStatus();
+      refreshModelStatus();
       state.isSending = false;
       port.disconnect();
     }
   });
   port.onDisconnect.addListener(() => {
+    stopModelWaitStatus();
     state.isSending = false;
   });
 
@@ -216,6 +290,64 @@ async function submitPrompt(userInput, actionId) {
     actionId,
     pageContext: state.pageContext
   });
+}
+
+async function refreshModelStatus() {
+  const profile = state.activeProfile;
+  if (!profile) return;
+  if (!isLocalProfile(profile)) {
+    setModelStatus("Cloud model selected");
+    return;
+  }
+
+  setModelStatus(`Checking ${profile.model}...`);
+  try {
+    const response = await sendMessage({ type: "SIDECHAT_GET_MODEL_STATUS", profile });
+    const status = response.status;
+    if (!status?.supported) {
+      setModelStatus("Local status unavailable");
+      return;
+    }
+    if (status.loaded) {
+      const detail = formatLoadedModelDetail(status.active);
+      setModelStatus(`Loaded: ${status.model}${detail}`);
+    } else if (status.loadedModels?.length) {
+      setModelStatus(`Idle: ${status.model} not loaded`);
+    } else {
+      setModelStatus(`Idle: no local models loaded`);
+    }
+  } catch (error) {
+    setModelStatus(`Model status unavailable`);
+  }
+}
+
+function startModelWaitStatus(profile) {
+  stopModelWaitStatus();
+  if (!isLocalProfile(profile)) return;
+
+  const model = profile.model ?? "local model";
+  const startedAt = Date.now();
+  setModelStatus(`Loading ${model}...`);
+  state.modelStatusTimer = setInterval(() => {
+    const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    setModelStatus(`Loading ${model}... ${seconds}s`);
+  }, 1000);
+}
+
+function stopModelWaitStatus() {
+  if (!state.modelStatusTimer) return;
+  clearInterval(state.modelStatusTimer);
+  state.modelStatusTimer = null;
+}
+
+function setModelStatus(text) {
+  elements.modelStatus.textContent = text;
+}
+
+function formatLoadedModelDetail(model) {
+  if (!model) return "";
+  const parts = [model.parameterSize, model.quantization].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
 function addMessage(role, content, meta) {

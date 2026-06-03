@@ -78,6 +78,10 @@ async function handleMessage(message) {
       const adapter = createProviderAdapter(message.profile);
       return { models: await adapter.listModels() };
     }
+    case "SIDECHAT_GET_MODEL_STATUS": {
+      const adapter = createProviderAdapter(message.profile);
+      return { status: await adapter.getModelStatus() };
+    }
     case "SIDECHAT_CHAT": {
       return await handleChat(message);
     }
