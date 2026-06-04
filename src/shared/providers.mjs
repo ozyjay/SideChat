@@ -169,6 +169,10 @@ async function* streamOpenAICompatible(profile, messages, options, fetchImpl) {
       if (chunk) yield chunk;
     }
   }
+
+  buffer += decoder.decode();
+  const chunk = parseSseLine(buffer);
+  if (chunk) yield chunk;
 }
 
 function resolveProfile(profile) {

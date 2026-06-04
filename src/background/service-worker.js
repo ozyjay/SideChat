@@ -34,7 +34,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
   port.onMessage.addListener(async (message) => {
     if (message?.type !== "SIDECHAT_STREAM_CHAT") return;
-    await handleStreamChat(port, message);
+    await keepServiceWorkerAliveUntil(handleStreamChat(port, message));
   });
 });
 
@@ -140,6 +140,22 @@ async function handleStreamChat(port, message) {
     port.postMessage({ type: "done" });
   } catch (error) {
     port.postMessage({ type: "error", error: error.message });
+  }
+}
+
+async function keepServiceWorkerAliveUntil(promise) {
+  const keepAlive = setInterval(() => {
+    chrome.runtime.getPlatformInfo(() => {
+      if (chrome.runtime.lastError) {
+        // The call exists only to reset Chrome's MV3 idle timer during slow local model loads.
+      }
+    });
+  }, 25 * 1000);
+
+  try {
+    return await promise;
+  } finally {
+    clearInterval(keepAlive);
   }
 }
 

@@ -246,6 +246,7 @@ async function submitPrompt(userInput, actionId) {
   const assistantNode = addMessage("assistant", "", "Thinking...");
   let assistantMarkdown = "";
   let hasFirstChunk = false;
+  let streamFinished = false;
 
   const port = chrome.runtime.connect({ name: "sidechat-stream" });
   port.onMessage.addListener((message) => {
@@ -265,6 +266,7 @@ async function submitPrompt(userInput, actionId) {
       elements.conversation.scrollTop = elements.conversation.scrollHeight;
     }
     if (message.type === "error") {
+      streamFinished = true;
       assistantNode.classList.add("error");
       assistantNode.querySelector(".message-meta").textContent = "Request failed";
       assistantNode.querySelector(".message-body").textContent = message.error;
@@ -273,6 +275,7 @@ async function submitPrompt(userInput, actionId) {
       port.disconnect();
     }
     if (message.type === "done") {
+      streamFinished = true;
       stopModelWaitStatus();
       refreshModelStatus();
       state.isSending = false;
@@ -281,6 +284,12 @@ async function submitPrompt(userInput, actionId) {
   });
   port.onDisconnect.addListener(() => {
     stopModelWaitStatus();
+    if (!streamFinished) {
+      assistantNode.classList.add("error");
+      assistantNode.querySelector(".message-meta").textContent = "Request interrupted";
+      assistantNode.querySelector(".message-body").textContent = "The model request stopped before a response arrived. This can happen while a local model is still loading; please try again.";
+      refreshModelStatus();
+    }
     state.isSending = false;
   });
 

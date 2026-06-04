@@ -111,3 +111,25 @@ test("reads Ollama running model status", async () => {
   assert.equal(status.active.parameterSize, "7.6B");
   assert.equal(status.active.quantization, "Q4_K_M");
 });
+
+test("streams final SSE data without requiring a trailing newline", async () => {
+  const adapter = createProviderAdapter({
+    name: "Ollama local",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    apiKey: "ollama",
+    model: "gemma4:e4b"
+  }, {
+    fetchImpl: async () => new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "Loaded reply" } }] })}`,
+      { status: 200 }
+    )
+  });
+
+  const chunks = [];
+  for await (const chunk of adapter.stream([{ role: "user", content: "hi" }])) {
+    chunks.push(chunk);
+  }
+
+  assert.deepEqual(chunks, ["Loaded reply"]);
+});
