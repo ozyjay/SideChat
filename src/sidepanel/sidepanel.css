@@ -298,11 +298,6 @@ select {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
-.message.error {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
 .message-meta {
   display: block;
   margin-bottom: 6px;
@@ -404,20 +399,9 @@ textarea {
 }
 
 .composer-footer {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-}
-
-#contextBadge {
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-#contextBadge.error {
-  color: var(--danger);
 }
 
 .composer button {

@@ -29,7 +29,6 @@ const elements = {
   conversation: document.querySelector("#conversation"),
   composer: document.querySelector("#composer"),
   promptInput: document.querySelector("#promptInput"),
-  contextBadge: document.querySelector("#contextBadge"),
   toolsToggleButton: document.querySelector("#toolsToggleButton"),
   toolsPanel: document.querySelector("#toolsPanel"),
   settingsButton: document.querySelector("#settingsButton"),
@@ -46,8 +45,11 @@ async function init() {
   wireEvents();
   await loadState();
   refreshModelCatalog();
-  await refreshPageContext();
-  addMessage("assistant", "Open a page and ask me about it, or use a page action above.", "Ready");
+  try {
+    await refreshPageContext();
+  } catch (error) {
+    addMessage("assistant", error.message, "Page context unavailable");
+  }
 }
 
 function wireEvents() {
@@ -95,12 +97,12 @@ function wireEvents() {
 async function refreshCurrentPageContext() {
   elements.refreshContextButton.disabled = true;
   elements.refreshContextButton.textContent = "Refreshing";
-  setContextBadge("Refreshing page context...");
+  elements.routeLabel.textContent = "Refreshing page context...";
 
   try {
     await refreshActivePageContext({ forceStatus: true });
   } catch (error) {
-    setContextBadge(`Page context refresh failed: ${error.message}`, true);
+    addMessage("assistant", error.message, "Page context refresh failed");
   } finally {
     elements.refreshContextButton.disabled = false;
     elements.refreshContextButton.textContent = "Refresh";
@@ -111,14 +113,13 @@ function schedulePageContextRefresh() {
   clearTimeout(state.pageContextRefreshTimer);
   state.pageContextRefreshTimer = setTimeout(() => {
     refreshActivePageContext().catch((error) => {
-      setContextBadge(`Page context refresh failed: ${error.message}`, true);
+      elements.routeLabel.textContent = `Page context refresh failed: ${error.message}`;
     });
   }, 250);
 }
 
 async function refreshActivePageContext({ forceStatus = false } = {}) {
   const token = ++state.pageContextRefreshToken;
-  setContextBadge("Refreshing page context...");
   await loadState();
   await refreshPageContext(token);
   if (token !== state.pageContextRefreshToken) return;
@@ -152,17 +153,13 @@ async function refreshPageContext(token = ++state.pageContextRefreshToken) {
     const response = await sendMessage({ type: "SIDECHAT_GET_PAGE_CONTEXT" });
     if (token !== state.pageContextRefreshToken) return;
     state.pageContext = response.pageContext;
-    const hasContext = Boolean(state.pageContext?.text);
-    setContextBadge(hasContext
-      ? `Page context ready: ${state.pageContext.text.length.toLocaleString()} chars`
-      : "Manual input only");
     if (state.pageContext?.title) {
       elements.pageLabel.textContent = state.pageContext.title;
     }
   } catch (error) {
     if (token !== state.pageContextRefreshToken) return;
     state.pageContext = null;
-    setContextBadge(`Page context unavailable: ${error.message}`, true);
+    throw error;
   }
 }
 
@@ -274,7 +271,6 @@ async function submitPrompt(userInput, actionId) {
 
   state.isSending = true;
   elements.promptInput.value = "";
-  setContextBadge("Sending...");
   addMessage("user", trimmed || actionLabel(actionId), state.pageContext?.title || "Current page");
   const assistantNode = addMessage("assistant", "", "Thinking...");
   let assistantMarkdown = "";
@@ -289,6 +285,7 @@ async function submitPrompt(userInput, actionId) {
     });
     const { profile, route, messages, temperature } = prepared;
     const adapter = createProviderAdapter(profile);
+    state.pageContext = prepared.pageContext ?? state.pageContext;
 
     assistantNode.querySelector(".message-meta").textContent = route;
     elements.routeLabel.textContent = route;
@@ -302,7 +299,6 @@ async function submitPrompt(userInput, actionId) {
       if (!hasFirstChunk) {
         hasFirstChunk = true;
         stopModelWaitStatus();
-        setContextBadge(contextReadyText());
         setModelStatus(`Streaming from ${profile.model ?? state.activeProfile?.model ?? "model"}`);
       }
       assistantMarkdown += chunk;
@@ -312,13 +308,13 @@ async function submitPrompt(userInput, actionId) {
 
     if (!hasFirstChunk) {
       assistantNode.remove();
-      setContextBadge("Empty response: The model finished without returning any text.", true);
+      addMessage("assistant", "The model finished without returning any text.", "Empty response");
     }
   } catch (error) {
     if (!hasFirstChunk) {
       assistantNode.remove();
     }
-    setContextBadge(`Request failed: ${error.message}`, true);
+    addMessage("assistant", error.message, "Request failed");
   } finally {
     stopModelWaitStatus();
     refreshModelStatus();
@@ -376,17 +372,6 @@ function stopModelWaitStatus() {
 
 function setModelStatus(text) {
   elements.modelStatus.textContent = text;
-}
-
-function setContextBadge(text, isError = false) {
-  elements.contextBadge.textContent = text;
-  elements.contextBadge.classList.toggle("error", isError);
-}
-
-function contextReadyText() {
-  return state.pageContext?.text
-    ? `Page context ready: ${state.pageContext.text.length.toLocaleString()} chars`
-    : "Manual input only";
 }
 
 function formatLoadedModelDetail(model) {

@@ -12,6 +12,8 @@ import {
 } from "../shared/settings.mjs";
 
 const SETTINGS_KEY = "sidechat.settings";
+const LOCAL_CONTEXT_PROMPT_RATIO = 0.55;
+const MIN_CONTEXT_CHARS = 1000;
 
 chrome.runtime.onInstalled.addListener(async () => {
   const settings = await loadSettings();
@@ -126,7 +128,7 @@ async function prepareChat(message) {
 }
 
 function limitPageContextForProfile(pageContext, profile) {
-  const maxChars = Number(profile?.contextLimit);
+  const maxChars = contextBudgetForProfile(profile);
   if (!pageContext?.text || !Number.isFinite(maxChars) || maxChars <= 0 || pageContext.text.length <= maxChars) {
     return pageContext;
   }
@@ -135,6 +137,13 @@ function limitPageContextForProfile(pageContext, profile) {
     ...pageContext,
     text: pageContext.text.slice(0, maxChars)
   };
+}
+
+function contextBudgetForProfile(profile) {
+  const limit = Number(profile?.contextLimit);
+  if (!Number.isFinite(limit) || limit <= 0) return Number.NaN;
+  if (!isLocalProfile(profile)) return Math.floor(limit);
+  return Math.max(MIN_CONTEXT_CHARS, Math.floor(limit * LOCAL_CONTEXT_PROMPT_RATIO));
 }
 
 async function getPageContextForTab(tab, settings) {
