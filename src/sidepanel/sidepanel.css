@@ -416,6 +416,10 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+#contextBadge.error {
+  color: var(--danger);
+}
+
 .composer button {
   padding: 0 16px;
   background: var(--accent-strong);

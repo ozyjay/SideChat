@@ -14,6 +14,8 @@ const state = {
   pageContext: null,
   modelCatalog: {},
   isSending: false,
+  pageContextRefreshTimer: null,
+  pageContextRefreshToken: 0,
   modelStatusTimer: null
 };
 
@@ -77,25 +79,53 @@ function wireEvents() {
     event.preventDefault();
     elements.composer.requestSubmit();
   });
+  window.addEventListener("focus", () => schedulePageContextRefresh());
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) schedulePageContextRefresh();
+  });
+  globalThis.chrome?.tabs?.onActivated?.addListener(() => schedulePageContextRefresh());
+  globalThis.chrome?.tabs?.onUpdated?.addListener((_tabId, changeInfo, tab) => {
+    if (!tab?.active) return;
+    if (changeInfo.status === "complete" || changeInfo.url) {
+      schedulePageContextRefresh();
+    }
+  });
 }
 
 async function refreshCurrentPageContext() {
   elements.refreshContextButton.disabled = true;
   elements.refreshContextButton.textContent = "Refreshing";
-  elements.contextBadge.textContent = "Refreshing page context...";
+  setContextBadge("Refreshing page context...");
 
   try {
-    await loadState();
-    await refreshPageContext();
-    elements.routeLabel.textContent = state.pageContext?.text && state.pageContext?.title
-      ? `Page context refreshed: ${state.pageContext.title}`
-      : "No page context available for current tab";
+    await refreshActivePageContext({ forceStatus: true });
   } catch (error) {
-    elements.contextBadge.textContent = "Page context refresh failed";
-    addMessage("error", error.message, "Refresh");
+    setContextBadge(`Page context refresh failed: ${error.message}`, true);
   } finally {
     elements.refreshContextButton.disabled = false;
     elements.refreshContextButton.textContent = "Refresh";
+  }
+}
+
+function schedulePageContextRefresh() {
+  clearTimeout(state.pageContextRefreshTimer);
+  state.pageContextRefreshTimer = setTimeout(() => {
+    refreshActivePageContext().catch((error) => {
+      setContextBadge(`Page context refresh failed: ${error.message}`, true);
+    });
+  }, 250);
+}
+
+async function refreshActivePageContext({ forceStatus = false } = {}) {
+  const token = ++state.pageContextRefreshToken;
+  setContextBadge("Refreshing page context...");
+  await loadState();
+  await refreshPageContext(token);
+  if (token !== state.pageContextRefreshToken) return;
+  if (forceStatus) {
+    elements.routeLabel.textContent = state.pageContext?.text && state.pageContext?.title
+      ? `Page context refreshed: ${state.pageContext.title}`
+      : "No page context available for current tab";
   }
 }
 
@@ -117,21 +147,22 @@ async function loadState() {
   renderQuickSettings();
 }
 
-async function refreshPageContext() {
+async function refreshPageContext(token = ++state.pageContextRefreshToken) {
   try {
     const response = await sendMessage({ type: "SIDECHAT_GET_PAGE_CONTEXT" });
+    if (token !== state.pageContextRefreshToken) return;
     state.pageContext = response.pageContext;
     const hasContext = Boolean(state.pageContext?.text);
-    elements.contextBadge.textContent = hasContext
+    setContextBadge(hasContext
       ? `Page context ready: ${state.pageContext.text.length.toLocaleString()} chars`
-      : "Manual input only";
+      : "Manual input only");
     if (state.pageContext?.title) {
       elements.pageLabel.textContent = state.pageContext.title;
     }
   } catch (error) {
+    if (token !== state.pageContextRefreshToken) return;
     state.pageContext = null;
-    elements.contextBadge.textContent = "Page context unavailable";
-    addMessage("error", error.message, "Page reader");
+    setContextBadge(`Page context unavailable: ${error.message}`, true);
   }
 }
 
@@ -243,6 +274,7 @@ async function submitPrompt(userInput, actionId) {
 
   state.isSending = true;
   elements.promptInput.value = "";
+  setContextBadge("Sending...");
   addMessage("user", trimmed || actionLabel(actionId), state.pageContext?.title || "Current page");
   const assistantNode = addMessage("assistant", "", "Thinking...");
   let assistantMarkdown = "";
@@ -270,6 +302,7 @@ async function submitPrompt(userInput, actionId) {
       if (!hasFirstChunk) {
         hasFirstChunk = true;
         stopModelWaitStatus();
+        setContextBadge(contextReadyText());
         setModelStatus(`Streaming from ${profile.model ?? state.activeProfile?.model ?? "model"}`);
       }
       assistantMarkdown += chunk;
@@ -278,14 +311,14 @@ async function submitPrompt(userInput, actionId) {
     }
 
     if (!hasFirstChunk) {
-      assistantNode.classList.add("error");
-      assistantNode.querySelector(".message-meta").textContent = "Empty response";
-      assistantNode.querySelector(".message-body").textContent = "The model finished without returning any text.";
+      assistantNode.remove();
+      setContextBadge("Empty response: The model finished without returning any text.", true);
     }
   } catch (error) {
-    assistantNode.classList.add("error");
-    assistantNode.querySelector(".message-meta").textContent = "Request failed";
-    assistantNode.querySelector(".message-body").textContent = error.message;
+    if (!hasFirstChunk) {
+      assistantNode.remove();
+    }
+    setContextBadge(`Request failed: ${error.message}`, true);
   } finally {
     stopModelWaitStatus();
     refreshModelStatus();
@@ -343,6 +376,17 @@ function stopModelWaitStatus() {
 
 function setModelStatus(text) {
   elements.modelStatus.textContent = text;
+}
+
+function setContextBadge(text, isError = false) {
+  elements.contextBadge.textContent = text;
+  elements.contextBadge.classList.toggle("error", isError);
+}
+
+function contextReadyText() {
+  return state.pageContext?.text
+    ? `Page context ready: ${state.pageContext.text.length.toLocaleString()} chars`
+    : "Manual input only";
 }
 
 function formatLoadedModelDetail(model) {
