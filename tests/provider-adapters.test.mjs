@@ -133,3 +133,46 @@ test("streams final SSE data without requiring a trailing newline", async () => 
 
   assert.deepEqual(chunks, ["Loaded reply"]);
 });
+
+test("streams alternate OpenAI-compatible content fields", async () => {
+  const adapter = createProviderAdapter({
+    name: "Local model",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:1234/v1",
+    model: "local-model"
+  }, {
+    fetchImpl: async () => new Response([
+      `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "Thinking" } }] })}`,
+      `data: ${JSON.stringify({ choices: [{ text: " aloud" }] })}`,
+      "data: [DONE]"
+    ].join("\n\n"), { status: 200 })
+  });
+
+  const chunks = [];
+  for await (const chunk of adapter.stream([{ role: "user", content: "hi" }])) {
+    chunks.push(chunk);
+  }
+
+  assert.deepEqual(chunks, ["Thinking", " aloud"]);
+});
+
+test("surfaces provider error events from successful SSE responses", async () => {
+  const adapter = createProviderAdapter({
+    name: "Local model",
+    type: "openai-compatible",
+    baseUrl: "http://localhost:1234/v1",
+    model: "local-model"
+  }, {
+    fetchImpl: async () => new Response(
+      `data: ${JSON.stringify({ error: { message: "context window exceeded" } })}`,
+      { status: 200 }
+    )
+  });
+
+  const stream = adapter.stream([{ role: "user", content: "hi" }]);
+
+  await assert.rejects(
+    () => stream.next(),
+    /context window exceeded/
+  );
+});

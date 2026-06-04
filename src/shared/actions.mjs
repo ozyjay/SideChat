@@ -1,8 +1,8 @@
 export const PAGE_ACTIONS = Object.freeze([
   {
     id: "summarize",
-    label: "Summarize",
-    prompt: "Summarize the current page in concise bullets. Include the main claim, supporting details, and any caveats."
+    label: "Summarise",
+    prompt: "Summarise the current page in concise bullets. Include the main claim, supporting details, and any caveats."
   },
   {
     id: "explain",
@@ -52,7 +52,7 @@ export function buildConversationMessages({ userInput = "", pageContext = null, 
   return [
     {
       role: "system",
-      content: "You are SideChat, a precise browser copilot. Be concise, cite page details when useful, and say when the page context is insufficient."
+      content: "You are SideChat, a precise browser copilot. Use Australian English spelling and grammar. Be concise, cite page details when useful, and say when the page context is insufficient."
     },
     {
       role: "user",

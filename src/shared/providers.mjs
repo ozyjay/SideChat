@@ -156,6 +156,8 @@ async function* streamOpenAICompatible(profile, messages, options, fetchImpl) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  const unhandledEvents = [];
+  let emittedText = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -165,14 +167,24 @@ async function* streamOpenAICompatible(profile, messages, options, fetchImpl) {
     buffer = lines.pop() ?? "";
 
     for (const line of lines) {
-      const chunk = parseSseLine(line);
-      if (chunk) yield chunk;
+      const chunk = parseSseLine(line, unhandledEvents);
+      if (chunk) {
+        emittedText = true;
+        yield chunk;
+      }
     }
   }
 
   buffer += decoder.decode();
-  const chunk = parseSseLine(buffer);
-  if (chunk) yield chunk;
+  const chunk = parseSseLine(buffer, unhandledEvents);
+  if (chunk) {
+    emittedText = true;
+    yield chunk;
+  }
+
+  if (!emittedText && unhandledEvents.length) {
+    throw new Error(`Model stream ended without readable text. Last provider event: ${unhandledEvents.at(-1)}`);
+  }
 }
 
 function resolveProfile(profile) {
@@ -231,15 +243,45 @@ function isEmbeddingModel(modelId) {
   return id.includes("embed") || id.includes("embedding");
 }
 
-function parseSseLine(line) {
+function parseSseLine(line, unhandledEvents = []) {
   const trimmed = line.trim();
   if (!trimmed.startsWith("data:")) return "";
   const data = trimmed.slice(5).trim();
   if (!data || data === "[DONE]") return "";
+  let json;
   try {
-    const json = JSON.parse(data);
-    return json.choices?.[0]?.delta?.content ?? "";
+    json = JSON.parse(data);
   } catch {
+    if (data.startsWith("{")) throw new Error(`Could not parse model stream event: ${data.slice(0, 500)}`);
+    unhandledEvents.push(data.slice(0, 500));
     return "";
   }
+
+  if (json.error) {
+    const message = typeof json.error === "string"
+      ? json.error
+      : json.error.message ?? JSON.stringify(json.error);
+    throw new Error(message);
+  }
+
+  const choice = json.choices?.[0];
+  const content = choice?.delta?.content
+    ?? choice?.delta?.reasoning_content
+    ?? choice?.delta?.reasoning
+    ?? choice?.delta?.thinking
+    ?? choice?.message?.content
+    ?? choice?.message?.reasoning_content
+    ?? choice?.message?.reasoning
+    ?? choice?.message?.thinking
+    ?? choice?.text
+    ?? json.message?.content
+    ?? json.message?.reasoning_content
+    ?? json.message?.reasoning
+    ?? json.message?.thinking
+    ?? json.response
+    ?? "";
+
+  if (content) return content;
+  if (!choice?.finish_reason) unhandledEvents.push(data.slice(0, 500));
+  return "";
 }

@@ -4,6 +4,7 @@ import {
   stringifyModelChoiceValue
 } from "../shared/modelSelection.mjs";
 import { renderMarkdown } from "../shared/markdownRenderer.mjs";
+import { createProviderAdapter } from "../shared/providers.mjs";
 import { isLocalProfile, updateQuickSettings } from "../shared/settings.mjs";
 
 const state = {
@@ -246,59 +247,50 @@ async function submitPrompt(userInput, actionId) {
   const assistantNode = addMessage("assistant", "", "Thinking...");
   let assistantMarkdown = "";
   let hasFirstChunk = false;
-  let streamFinished = false;
 
-  const port = chrome.runtime.connect({ name: "sidechat-stream" });
-  port.onMessage.addListener((message) => {
-    if (message.type === "start") {
-      assistantNode.querySelector(".message-meta").textContent = message.route;
-      elements.routeLabel.textContent = message.route;
-      startModelWaitStatus(message.profile);
-    }
-    if (message.type === "chunk") {
+  try {
+    const prepared = await sendMessage({
+      type: "SIDECHAT_PREPARE_CHAT",
+      userInput: trimmed,
+      actionId,
+      pageContext: state.pageContext
+    });
+    const { profile, route, messages, temperature } = prepared;
+    const adapter = createProviderAdapter(profile);
+
+    assistantNode.querySelector(".message-meta").textContent = route;
+    elements.routeLabel.textContent = route;
+    startModelWaitStatus(profile);
+
+    for await (const chunk of adapter.stream(messages, {
+      model: profile.model,
+      temperature
+    })) {
+      if (!chunk) continue;
       if (!hasFirstChunk) {
         hasFirstChunk = true;
         stopModelWaitStatus();
-        setModelStatus(`Streaming from ${message.profile?.model ?? state.activeProfile?.model ?? "model"}`);
+        setModelStatus(`Streaming from ${profile.model ?? state.activeProfile?.model ?? "model"}`);
       }
-      assistantMarkdown += message.chunk;
+      assistantMarkdown += chunk;
       assistantNode.querySelector(".message-body").innerHTML = renderMarkdown(assistantMarkdown);
       elements.conversation.scrollTop = elements.conversation.scrollHeight;
     }
-    if (message.type === "error") {
-      streamFinished = true;
-      assistantNode.classList.add("error");
-      assistantNode.querySelector(".message-meta").textContent = "Request failed";
-      assistantNode.querySelector(".message-body").textContent = message.error;
-      stopModelWaitStatus();
-      state.isSending = false;
-      port.disconnect();
-    }
-    if (message.type === "done") {
-      streamFinished = true;
-      stopModelWaitStatus();
-      refreshModelStatus();
-      state.isSending = false;
-      port.disconnect();
-    }
-  });
-  port.onDisconnect.addListener(() => {
-    stopModelWaitStatus();
-    if (!streamFinished) {
-      assistantNode.classList.add("error");
-      assistantNode.querySelector(".message-meta").textContent = "Request interrupted";
-      assistantNode.querySelector(".message-body").textContent = "The model request stopped before a response arrived. This can happen while a local model is still loading; please try again.";
-      refreshModelStatus();
-    }
-    state.isSending = false;
-  });
 
-  port.postMessage({
-    type: "SIDECHAT_STREAM_CHAT",
-    userInput: trimmed,
-    actionId,
-    pageContext: state.pageContext
-  });
+    if (!hasFirstChunk) {
+      assistantNode.classList.add("error");
+      assistantNode.querySelector(".message-meta").textContent = "Empty response";
+      assistantNode.querySelector(".message-body").textContent = "The model finished without returning any text.";
+    }
+  } catch (error) {
+    assistantNode.classList.add("error");
+    assistantNode.querySelector(".message-meta").textContent = "Request failed";
+    assistantNode.querySelector(".message-body").textContent = error.message;
+  } finally {
+    stopModelWaitStatus();
+    refreshModelStatus();
+    state.isSending = false;
+  }
 }
 
 async function refreshModelStatus() {
@@ -376,7 +368,7 @@ function addMessage(role, content, meta) {
 
 function actionLabel(actionId) {
   const labels = {
-    summarize: "Summarize this page",
+    summarize: "Summarise this page",
     explain: "Explain the selection or page",
     extract: "Extract key information",
     rewrite: "Rewrite the selected text",

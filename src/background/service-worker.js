@@ -29,15 +29,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
-chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "sidechat-stream") return;
-
-  port.onMessage.addListener(async (message) => {
-    if (message?.type !== "SIDECHAT_STREAM_CHAT") return;
-    await keepServiceWorkerAliveUntil(handleStreamChat(port, message));
-  });
-});
-
 async function handleMessage(message) {
   switch (message?.type) {
     case "SIDECHAT_GET_STATE": {
@@ -82,6 +73,9 @@ async function handleMessage(message) {
       const adapter = createProviderAdapter(message.profile);
       return { status: await adapter.getModelStatus() };
     }
+    case "SIDECHAT_PREPARE_CHAT": {
+      return await prepareChat(message);
+    }
     case "SIDECHAT_CHAT": {
       return await handleChat(message);
     }
@@ -91,72 +85,56 @@ async function handleMessage(message) {
 }
 
 async function handleChat(message) {
+  const prepared = await prepareChat(message);
+  const adapter = createProviderAdapter(prepared.profile);
+  const content = await adapter.chat(prepared.messages, {
+    model: prepared.profile.model,
+    temperature: prepared.temperature
+  });
+
+  return {
+    content,
+    route: prepared.route,
+    profile: prepared.profile,
+    pageContext: prepared.pageContext
+  };
+}
+
+async function prepareChat(message) {
   const settings = await loadSettings();
   const tab = await getActiveTab();
-  const pageContext = message.pageContext ?? await getPageContextForTab(tab, settings);
   const profile = getProfileForRequest(settings, tab?.url);
+  const pageContext = limitPageContextForProfile(
+    message.pageContext ?? await getPageContextForTab(tab, settings),
+    profile
+  );
   const messages = buildConversationMessages({
     userInput: message.userInput,
     actionId: message.actionId,
     selectedText: message.selectedText,
     pageContext
   });
-  const adapter = createProviderAdapter(profile);
-  const content = await adapter.chat(messages, {
-    model: profile.model,
-    temperature: settings.temperature
-  });
+  const route = describeContextRoute({ pageContext, selectedText: message.selectedText, profile });
 
   return {
-    content,
-    route: describeContextRoute({ pageContext, selectedText: message.selectedText, profile }),
+    messages,
+    temperature: settings.temperature,
+    route,
     profile,
     pageContext
   };
 }
 
-async function handleStreamChat(port, message) {
-  try {
-    const settings = await loadSettings();
-    const tab = await getActiveTab();
-    const pageContext = message.pageContext ?? await getPageContextForTab(tab, settings);
-    const profile = getProfileForRequest(settings, tab?.url);
-    const messages = buildConversationMessages({
-      userInput: message.userInput,
-      actionId: message.actionId,
-      selectedText: message.selectedText,
-      pageContext
-    });
-    const route = describeContextRoute({ pageContext, selectedText: message.selectedText, profile });
-    const adapter = createProviderAdapter(profile);
-
-    port.postMessage({ type: "start", profile, route, pageContext });
-    for await (const chunk of adapter.stream(messages, {
-      model: profile.model,
-      temperature: settings.temperature
-    })) {
-      if (chunk) port.postMessage({ type: "chunk", chunk });
-    }
-    port.postMessage({ type: "done" });
-  } catch (error) {
-    port.postMessage({ type: "error", error: error.message });
+function limitPageContextForProfile(pageContext, profile) {
+  const maxChars = Number(profile?.contextLimit);
+  if (!pageContext?.text || !Number.isFinite(maxChars) || maxChars <= 0 || pageContext.text.length <= maxChars) {
+    return pageContext;
   }
-}
 
-async function keepServiceWorkerAliveUntil(promise) {
-  const keepAlive = setInterval(() => {
-    chrome.runtime.getPlatformInfo(() => {
-      if (chrome.runtime.lastError) {
-        // The call exists only to reset Chrome's MV3 idle timer during slow local model loads.
-      }
-    });
-  }, 25 * 1000);
-
-  try {
-    return await promise;
-  } finally {
-    clearInterval(keepAlive);
-  }
+  return {
+    ...pageContext,
+    text: pageContext.text.slice(0, maxChars)
+  };
 }
 
 async function getPageContextForTab(tab, settings) {

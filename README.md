@@ -10,7 +10,7 @@ SideChat is a Chrome Manifest V3 extension that adds a page-aware AI side panel 
 - Includes cloud profiles for OpenAI and OpenRouter.
 - Shows the active provider/model and the kind of context being routed before responses stream back.
 - Keeps common settings available inside the side panel through the three-dot toggle.
-- Provides page actions for summarize, explain, extract, rewrite, compare, and notes.
+- Provides page actions for summarise, explain, extract, rewrite, compare, and notes.
 - Supports excluded sites and local-only sites in settings.
 
 ## Load In Chrome
